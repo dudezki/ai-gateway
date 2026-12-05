@@ -1,0 +1,33 @@
+{
+  "name": "ai-gateway",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "OpenAI-compatible AI inference gateway with API keys, rate limits and usage logs, backed by Ollama.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:vercel": "vite build && node scripts/build-vercel.ts && node scripts/migrate.ts",
+    "typecheck": "vue-tsc --noEmit",
+    "start": "node --env-file-if-exists=.env server/index.ts",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "pg": "8.23.1",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^24.10.0",
+    "@types/pg": "8.23.1",
+    "@vitejs/plugin-vue": "6.1.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "vue-tsc": "3.3.14"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
