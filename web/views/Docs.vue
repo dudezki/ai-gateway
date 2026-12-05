@@ -176,7 +176,9 @@ async function copyText(id: string, text: string) {
         <h2>Streaming</h2>
         <p>Set <code>"stream": true</code> to receive server-sent events in OpenAI's chunk format, ending with <code>data: [DONE]</code>. Add <code>"stream_options": {"include_usage": true}</code> for a final chunk with token counts. If the provider fails mid-stream, a chunk with an <code>error</code> object is sent before <code>[DONE]</code>.</p>
         <pre class="code">{{ snippets.sse }}</pre>
-        <h3>Without an SDK</h3>
+        <h3>JSON mode</h3>
+        <p>With <code>"response_format": {"type": "json_object"}</code> (or <code>json_schema</code>), the content is plain JSON you can parse directly. Some models wrap JSON in a markdown fence; the gateway removes it, streamed or not. Say in the prompt which keys you want: not every model enforces a schema.</p>
+                <h3>Without an SDK</h3>
         <pre class="code">{{ snippets.fetch }}</pre>
       </section>
 

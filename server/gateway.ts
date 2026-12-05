@@ -7,6 +7,7 @@ import { query } from './db.ts';
 import { fail, HttpError, isObject, readJson, sendError, sendJson } from './http.ts';
 import { authenticate, type ApiKey } from './keys.ts';
 import { sweep, takeRequest, tokensToday } from './limits.ts';
+import { FenceStripper, stripJsonFence, wantsJson } from './jsonfence.ts';
 import { adapters } from './providers/index.ts';
 import { resolveModel } from './providers/store.ts';
 
@@ -112,6 +113,7 @@ export async function chatCompletions(req: IncomingMessage, res: ServerResponse,
     for (const field of PASSTHROUGH) if (body[field] !== undefined) upstreamBody[field] = body[field];
     const wantsUsage = isObject(body.stream_options) && body.stream_options.include_usage === true;
     if (stream) upstreamBody.stream_options = { include_usage: true };
+    const json = wantsJson(body);
 
     // Idle timer: the provider's timeout between bytes, plus an absolute cap for the whole request.
     let idle: NodeJS.Timeout | undefined;
@@ -133,6 +135,12 @@ export async function chatCompletions(req: IncomingMessage, res: ServerResponse,
         let data: Record<string, unknown>;
         try { data = JSON.parse(text); } catch { throw new HttpError(502, 'upstream_invalid_response', 'The provider returned a response the gateway could not read.', 'upstream_error'); }
         data.model = target!.publicId;
+        if (json && Array.isArray(data.choices)) {
+          for (const choice of data.choices) {
+            const message = isObject(choice) && isObject(choice.message) ? choice.message : null;
+            if (message && typeof message.content === 'string') message.content = stripJsonFence(message.content);
+          }
+        }
         const usage = isObject(data.usage) ? data.usage : {};
         outcome = { status: 200, promptTokens: num(usage.prompt_tokens), completionTokens: num(usage.completion_tokens), ttfbMs: Date.now() - started };
         sendJson(res, 200, data, headers);
@@ -146,10 +154,40 @@ export async function chatCompletions(req: IncomingMessage, res: ServerResponse,
       const reader = upstream.body!.getReader();
       let buffer = '';
       let sawDone = false;
+      // JSON mode: one fence stripper per choice (server/jsonfence.ts), flushed when the choice finishes.
+      const strippers = new Map<number, FenceStripper>();
+      let template: Record<string, unknown> = {};
+      const stripChoices = (chunk: Record<string, unknown>) => {
+        if (!json || !Array.isArray(chunk.choices)) return;
+        for (const choice of chunk.choices) {
+          if (!isObject(choice)) continue;
+          const index = typeof choice.index === 'number' ? choice.index : 0;
+          let stripper = strippers.get(index);
+          if (!stripper) { stripper = new FenceStripper(); strippers.set(index, stripper); }
+          const delta = isObject(choice.delta) ? choice.delta : null;
+          if (delta && typeof delta.content === 'string') delta.content = stripper.push(delta.content);
+          if (choice.finish_reason) {
+            const rest = stripper.end();
+            strippers.delete(index);
+            if (rest) {
+              if (delta) delta.content = (typeof delta.content === 'string' ? delta.content : '') + rest;
+              else choice.delta = { content: rest };
+            }
+          }
+        }
+      };
+      // Text still held when a stream ends without a finish_reason goes out in one last chunk.
+      const flushStrippers = () => {
+        for (const [index, stripper] of strippers) {
+          const rest = stripper.end();
+          if (rest && !res.destroyed) res.write(`data: ${JSON.stringify({ ...template, choices: [{ index, delta: { content: rest }, finish_reason: null }] })}\n\n`);
+        }
+        strippers.clear();
+      };
       const emit = (event: string) => {
         const data = event.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
         if (!data) return;
-        if (data === '[DONE]') { sawDone = true; res.write('data: [DONE]\n\n'); return; }
+        if (data === '[DONE]') { flushStrippers(); sawDone = true; res.write('data: [DONE]\n\n'); return; }
         let chunk: Record<string, unknown>;
         try { chunk = JSON.parse(data); } catch { return; }
         if (isObject(chunk.error)) outcome.error = String(chunk.error.message ?? 'upstream stream error').slice(0, 300);
@@ -163,6 +201,8 @@ export async function chatCompletions(req: IncomingMessage, res: ServerResponse,
           }
         }
         chunk.model = target!.publicId;
+        template = { id: chunk.id, object: chunk.object, created: chunk.created, model: chunk.model };
+        stripChoices(chunk);
         if (outcome.ttfbMs === undefined) outcome.ttfbMs = Date.now() - started;
         res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       };
@@ -183,7 +223,7 @@ export async function chatCompletions(req: IncomingMessage, res: ServerResponse,
         outcome.error = reason?.code ?? 'upstream_stream_failed';
         if (!res.destroyed) res.write(`data: ${JSON.stringify({ error: { message: reason?.message ?? 'The provider stream failed.', type: 'upstream_error', code: outcome.error } })}\n\n`);
       }
-      if (!sawDone && !res.destroyed) res.write('data: [DONE]\n\n');
+      if (!sawDone && !res.destroyed) { flushStrippers(); res.write('data: [DONE]\n\n'); }
       res.end();
     } finally {
       clearTimeout(idle);

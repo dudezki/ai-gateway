@@ -217,6 +217,19 @@ describe('gateway', () => {
     assert.equal(mock.last()!.tool_choice, 'auto');
   });
 
+  test('JSON mode: markdown fences are removed, streamed or not', async () => {
+    const format = { type: 'json_object' };
+    const plain = await (await chat(key, { model: 'llama3.2:3b', messages: hello, response_format: format })).json() as any;
+    assert.deepEqual(JSON.parse(plain.choices[0].message.content), { echo: 'hello there' });
+    assert.deepEqual(mock.last()!.response_format, format, 'response_format is still forwarded');
+    const events = await sse(await chat(key, { model: 'llama3.2:3b', messages: hello, stream: true, response_format: format }));
+    assert.equal(events.at(-1), '[DONE]');
+    const text = events.slice(0, -1).map((item) => JSON.parse(item).choices[0]?.delta?.content ?? '').join('');
+    assert.deepEqual(JSON.parse(text), { echo: 'hello there' });
+    const untouched = await (await chat(key, { model: 'llama3.2:3b', messages: hello })).json() as any;
+    assert.equal(untouched.choices[0].message.content, 'echo: hello there');
+  });
+
   test('validation and unknown models', async () => {
     assert.equal((await chat(key, { messages: hello })).status, 400);
     assert.equal((await chat(key, { model: 'llama3.2:3b', messages: [] })).status, 400);

@@ -30,7 +30,10 @@ export async function startMockOllama(expectedKey: string): Promise<Mock> {
       if (body.model === 'boom') { res.writeHead(500); res.end('{"error":{"message":"kaput"}}'); return; }
       if (body.model === 'slow') { req.socket.setTimeout(0); return; }
       if (body.model === 'missing') { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":{"message":"model \\"missing\\" not found"}}'); return; }
-      const content = `echo: ${body.messages.at(-1)?.content ?? ''}`;
+      // Like Ollama Cloud: JSON mode is accepted but the JSON still comes back inside a markdown fence.
+      const content = body.response_format
+        ? '```json\n' + JSON.stringify({ echo: body.messages.at(-1)?.content ?? '' }, null, 2) + '\n```'
+        : `echo: ${body.messages.at(-1)?.content ?? ''}`;
       const toolCalls = body.tools?.length ? [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"q":"x"}' } }] : undefined;
       const usage = { prompt_tokens: 7, completion_tokens: 5, total_tokens: 12 };
       if (!body.stream) {
@@ -42,7 +45,7 @@ export async function startMockOllama(expectedKey: string): Promise<Mock> {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const chunk = (choices: unknown[], extra: Record<string, unknown> = {}) =>
         `data: ${JSON.stringify({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model: body.model, choices, ...extra })}\n\n`;
-      for (const part of content.match(/.{1,4}/g) ?? []) {
+      for (const part of content.match(/[\s\S]{1,4}/g) ?? []) {
         res.write(chunk([{ index: 0, delta: { role: 'assistant', content: part } }]));
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
