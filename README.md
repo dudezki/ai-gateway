@@ -17,6 +17,8 @@ Live: https://ai-gateway-kappa-eight.vercel.app · API docs: https://ai-gateway-
 - **Providers**: `ollama` (native `/api/tags` for discovery, OpenAI-compatible `/v1/chat/completions` for chat)
   and `openai` (any OpenAI-compatible server). Keys and extra headers are encrypted with AES-256-GCM.
 - **Models**: discovered from providers, off until an admin enables them; renameable public ids (aliases).
+  Names written the way a local Ollama app spells cloud models (`glm-5.3-flash:cloud`, `gpt-oss:120b-cloud`)
+  reach the same model as the plain name. `GET /api/tags` lists the models in Ollama's format, with a key.
 - **JSON mode clean-up**: when a request sets `response_format` to `json_object` or `json_schema`, the
   gateway removes the markdown fence (```json … ```) some providers wrap around the JSON, including Ollama
   Cloud, so the content parses directly. Streamed and non-streamed replies; other replies are untouched.

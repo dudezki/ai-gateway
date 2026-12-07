@@ -157,11 +157,13 @@ async function copyText(id: string, text: string) {
               <tr><td class="font-mono text-xs whitespace-nowrap">POST /v1/chat/completions</td><td>Chat completion, streaming or not. Supports <code>messages</code> (text and image parts), <code>temperature</code>, <code>top_p</code>, <code>max_tokens</code>, <code>stop</code>, <code>seed</code>, <code>response_format</code> (JSON mode), <code>tools</code> and <code>tool_choice</code>, where the model supports them.</td></tr>
               <tr><td class="font-mono text-xs whitespace-nowrap">GET /v1/models</td><td>Models this key may use.</td></tr>
               <tr><td class="font-mono text-xs whitespace-nowrap">GET /v1/models/{id}</td><td>One model, or 404.</td></tr>
+              <tr><td class="font-mono text-xs whitespace-nowrap">GET /api/tags</td><td>The same models in Ollama's format (<code>{"models": [{"name": …}]}</code>), for clients that look for models the Ollama way.</td></tr>
               <tr><td class="font-mono text-xs whitespace-nowrap">GET /healthz</td><td>Liveness and database reachability. No key needed, no details.</td></tr>
             </tbody>
           </table>
         </div>
         <pre class="code mt-3">{{ snippets.models }}</pre>
+        <p class="mt-3">Model names may also be written the way a local Ollama app spells cloud models, with <code>:cloud</code> or <code>-cloud</code> at the end (<code>glm-5.3-flash:cloud</code>, <code>gpt-oss:120b-cloud</code>): they reach the same model.</p>
       </section>
 
       <section id="examples">

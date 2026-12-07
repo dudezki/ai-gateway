@@ -9,7 +9,7 @@ import { authenticate, type ApiKey } from './keys.ts';
 import { sweep, takeRequest, tokensToday } from './limits.ts';
 import { FenceStripper, stripJsonFence, wantsJson } from './jsonfence.ts';
 import { adapters } from './providers/index.ts';
-import { resolveModel } from './providers/store.ts';
+import { nameVariants, resolveModel } from './providers/store.ts';
 
 const ROLES = new Set(['system', 'developer', 'user', 'assistant', 'tool']);
 // Request fields passed to the provider. Anything else is dropped, so a client cannot reach provider-specific
@@ -99,14 +99,15 @@ export async function chatCompletions(req: IncomingMessage, res: ServerResponse,
     const body = validate(await readJson(req, config.maxBodyBytes));
     model = body.model;
     stream = body.stream === true;
-    if (caller.key?.allowed_models?.length && !caller.key.allowed_models.includes(body.model)) {
-      fail(404, 'model_not_found', `The model "${body.model}" does not exist or this key may not use it.`);
-    }
     if (caller.key?.daily_tokens && await tokensToday(caller.key.id) >= caller.key.daily_tokens) {
       fail(429, 'token_quota_exceeded', `This key has used its ${caller.key.daily_tokens} tokens for today (UTC).`, 'rate_limit_error');
     }
     const target = await resolveModel(body.model);
-    if (!target) fail(404, 'model_not_found', `The model "${body.model}" does not exist or is not enabled.`);
+    // A key's allow-list names public ids, so it is checked against the model the name resolved to.
+    if (!target || (caller.key?.allowed_models?.length && !caller.key.allowed_models.includes(target.publicId))) {
+      fail(404, 'model_not_found', `The model "${body.model}" does not exist or this key may not use it.`);
+    }
+    model = target!.publicId;
     providerId = target!.provider.id;
 
     const upstreamBody: Record<string, unknown> = { model: target!.upstream, stream };
@@ -272,9 +273,17 @@ export async function handleV1(req: IncomingMessage, res: ServerResponse, pathna
     const single = pathname.match(/^\/v1\/models\/(.+)$/);
     if (req.method === 'GET' && single) {
       const id = decodeURIComponent(single[1]);
-      const found = (await listModels(key)).find((item) => item.id === id);
+      const variants = nameVariants(id);
+      const models = await listModels(key);
+      const found = models.find((item) => item.id === id) ?? models.find((item) => variants.includes(item.id));
       if (!found) fail(404, 'model_not_found', `The model "${id}" does not exist or this key may not use it.`);
       sendJson(res, 200, found, headers);
+      return;
+    }
+    // Ollama's model list, for clients that discover models the Ollama way. Same models as /v1/models.
+    if (req.method === 'GET' && pathname === '/api/tags') {
+      const models = await listModels(key);
+      sendJson(res, 200, { models: models.map((item) => ({ name: item.id, model: item.id, modified_at: new Date(item.created * 1000).toISOString(), details: {} })) }, headers);
       return;
     }
     if (pathname === '/v1/chat/completions') {

@@ -28,11 +28,19 @@ export async function providerById(id: string) {
   return row ? { row, config: toConfig(row) } : null;
 }
 
-// The enabled model with this public id on an enabled provider.
-export async function resolveModel(publicId: string) {
+// Ollama's local app names cloud models with a ":cloud" or "-cloud" tag (glm-5.3-flash:cloud,
+// gpt-oss:120b-cloud), while Ollama Cloud's API names them without one (glm-5.3-flash, gpt-oss:120b).
+// Clients configured against a local Ollama keep their spelling, so either one reaches the same model.
+export function nameVariants(name: string) {
+  const base = name.replace(/[:-]cloud$/i, '');
+  return [...new Set([name, base, `${base}:cloud`, `${base}-cloud`])];
+}
+
+// The enabled model on an enabled provider for this name: its exact public id first, else a spelling variant.
+export async function resolveModel(name: string) {
   const row = await one<ProviderRow & { model_id: string; upstream: string }>(
     `select p.*, m.id as model_id, m.upstream from models m join providers p on p.id = m.provider_id
-      where m.id = $1 and m.enabled and p.enabled`, [publicId]);
+      where m.id = any($1) and m.enabled and p.enabled order by (m.id = $2) desc, m.id limit 1`, [nameVariants(name), name]);
   return row ? { publicId: row.model_id, upstream: row.upstream, provider: toConfig(row) } : null;
 }
 

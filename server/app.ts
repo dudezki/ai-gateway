@@ -69,6 +69,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       return await handleV1(req, res, pathname, id, cors);
     }
     if (pathname.startsWith('/api/admin/')) return await handleAdmin(req, res, url, id);
+    if (pathname === '/api/tags') return await handleV1(req, res, pathname, id, corsHeaders(req));
     if (pathname === '/healthz') {
       const ok = await one('select 1 as ok').then(() => true, () => false);
       return sendJson(res, ok ? 200 : 503, { ok, database: ok ? 'reachable' : 'unreachable' });

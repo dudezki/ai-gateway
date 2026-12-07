@@ -217,6 +217,22 @@ describe('gateway', () => {
     assert.equal(mock.last()!.tool_choice, 'auto');
   });
 
+  test('local Ollama cloud spellings (:cloud, -cloud) reach the same model; /api/tags lists models', async () => {
+    for (const name of ['llama3.2:3b-cloud', 'llama3.2:3b:cloud']) {
+      const response = await chat(key, { model: name, messages: hello });
+      assert.equal(response.status, 200, name);
+      assert.equal((await response.json() as any).model, 'llama3.2:3b');
+      assert.equal(mock.last()!.model, 'llama3.2:3b', 'the provider gets its own name');
+    }
+    const one = await fetch(`${base}/v1/models/llama3.2:3b-cloud`, { headers: { authorization: `Bearer ${key}` } });
+    assert.equal((await one.json() as any).id, 'llama3.2:3b');
+    assert.equal((await chat(key, { model: 'nothing-cloud', messages: hello })).status, 404);
+    const tags = await fetch(`${base}/api/tags`, { headers: { authorization: `Bearer ${key}` } });
+    assert.equal(tags.status, 200);
+    assert.deepEqual((await tags.json() as any).models.map((item: any) => item.name).sort(), ['boom', 'llama3.2:3b', 'slow']);
+    assert.equal((await fetch(`${base}/api/tags`)).status, 401, '/api/tags needs a key');
+  });
+
   test('JSON mode: markdown fences are removed, streamed or not', async () => {
     const format = { type: 'json_object' };
     const plain = await (await chat(key, { model: 'llama3.2:3b', messages: hello, response_format: format })).json() as any;
@@ -257,6 +273,7 @@ describe('gateway', () => {
     const listed = await (await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${restricted}` } })).json() as any;
     assert.deepEqual(listed.data.map((item: any) => item.id), ['boom']);
     assert.equal((await chat(restricted, { model: 'llama3.2:3b', messages: hello })).status, 404);
+    assert.equal((await chat(restricted, { model: 'llama3.2:3b-cloud', messages: hello })).status, 404, 'a spelling variant cannot get around the allow-list');
   });
 
   test('requests per minute and daily tokens are enforced', async () => {
